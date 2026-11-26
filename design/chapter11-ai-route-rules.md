@@ -423,21 +423,21 @@ for _, apiKey := range apiKeys {
 
 ### Fallback 机制
 
-Fallback 用于当规则的 `targets` 全部不可用时进行降级。触发 Fallback 的典型错误包括：
+Fallback 用于当规则的目标不可用时进行降级。触发降级的典型错误包括：
 
 - 连接失败；
 - 超时；
 - 后端返回 5xx。
 
-不触发 Fallback 的场景包括：
+不触发降级的场景包括：
 
 - 客户端 4xx；
 - 鉴权失败；
 - 限流拒绝。
 
-当触发 Fallback 时，BFE 会按 `fallbacks` 列表顺序依次构造新的 target，重新调用 `clusterInvoke()`，第一个成功即停止；全部失败则返回最后一个 fallback 的错误响应。
+v0.10 起，BFE 的尝试链为 **[加权选中的 target] + [其余 targets 按权重降序] + [fallbacks 列表]**（按 `cluster_name` + `model` 去重）：多 target 规则先在自有集群间互为兜底，全部失败后才按 `fallbacks` 列表顺序尝试备用集群，第一个成功即停止。Fallback 列表本身不做加权选择，严格按数组顺序线性尝试；Fallback 中的 `model` 同样可以为空，表示透传原始模型。运维人员通常会把成本更低或容量更充裕的集群放在 Fallback 中，以便在主目标异常时快速承接流量。
 
-设计 Fallback 时需要注意两点：一是 Fallback 列表本身不再做加权选择，而是严格按数组顺序线性尝试；二是 Fallback 中的 `model` 同样可以为空，表示透传原始模型。运维人员通常会把成本更低或容量更充裕的集群放在 Fallback 中，以便在主目标异常时快速承接流量。
+整条链全部失败时，客户端收到**主尝试**（加权选中的 target）的错误响应，而非最后一个尝试的——fallback 的错误（如备用集群返回 `model_not_found`）不再掩盖主路径的真实故障；仅当主尝试为纯传输错误（无响应可回传）时，才保留最后尝试的结果。这一语义使客户端观测与主路径故障定位保持一致。
 
 ### 默认路由
 

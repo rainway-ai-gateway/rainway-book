@@ -27,6 +27,7 @@
 | traffic-mirror-rule | [traffic-mirror-rule.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/InnerAPI接口定义/traffic-mirror-rule.md) |
 | mod-ai-intent | [mod-ai-intent.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/InnerAPI接口定义/mod-ai-intent.md) |
 | ai-context-rule | [ai-context-rule.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/InnerAPI接口定义/ai-context-rule.md) |
+| mod-access-pb | [mod-access-pb.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/develop/design-docs/api-define/InnerAPI接口定义/mod-access-pb.md)（**v0.2.0-dev 新增，未发布**：导出访问日志动态配置 `mod_access_pb.data`，首期内容为请求/响应头采集白名单） |
 
 ## 说明
 
@@ -41,6 +42,22 @@
 ### epp_data 导出
 
 `assignment` 段是 cluster→group 映射：条目形如 `{"cluster-a": {"group": "g1"}}`，只引用实例组名，不列出实例；所有 EPP 实例拿到完全相同的同一 version 快照。`server_data_conf` 中的 `EPPAddr` 为 `[]string` 类型，恒为单元素数组（被分配实例组内唯一实例的 `host:port`）。
+
+### mod-access-pb 导出（v0.2.0-dev 新增，未发布）
+
+`GET /inner-api/v1/configs/mod-access-pb`（主题 `mod_access_pb`）导出 BFE 访问日志动态配置文件 `mod_access_pb.data`，首期内容为请求 / 响应头采集白名单（配合 OpenAPI `/access-log/config`，见 [附1](./appendix01-openapi-quick-reference.md)）：
+
+```json
+{
+    "Version": "20261115101530",
+    "access_header": {
+        "req_headers": ["Business_type", "X-Request-Id"],
+        "res_headers": ["X-Trace-Id"]
+    }
+}
+```
+
+要点：多段 JSON 载体（`access_header` 为首个段），与 BFE 数据文件格式**逐字一致**；Header 名为规范化形式；**空白名单也导出**（控制面未配置过时导出 `{"req_headers":[],"res_headers":[]}`，语义闭环——撤回已发布白名单）；版本未变时 `Data` 返回 `null`，Conf Agent 跳过不写文件、不触发 reload。Conf Agent 侧由 `[Reloaders.mod_access_pb3]`（`NormalFileTask`）拉取写入 `mod_access_pb3/mod_access_pb.data` 并触发 `/reload/mod_access_pb3`。
 
 ### server_data_conf 的 NormalizeUpstreamError
 

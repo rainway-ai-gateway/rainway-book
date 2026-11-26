@@ -7,7 +7,7 @@
 - 壬远AI网关如何通过 InnerAPI 向数据面暴露运行时配置；
 - `VersionControlManager` 如何利用 MD5 签名与版本号实现增量同步；
 - `config_versions` 表在版本控制中的作用，以及下游如何基于该表判断配置是否变化；
-- 十三类配置导出主题各自的职责与导出格式；
+- 十四类配置导出主题各自的职责与导出格式；
 - `mod-api-key` 导出时采用的批量预加载与内存回溯优化手段；
 - 下发配置文件的字段级 `enc$v1$` 加密：信封格式、控制面开关、BFE 侧解密与失败语义；
 - Conf Agent 如何拉取配置并与 BFE 热加载机制衔接；
@@ -167,9 +167,9 @@ flowchart LR
 
 ---
 
-## 十三类配置导出主题
+## 十四类配置导出主题
 
-InnerAPI 当前共导出十三类配置主题，详细信息见 `ai-gateway-api/design-docs/sys-design/details/InnerAPI配置导出与版本控制.md`。它们分别对应 BFE 的不同模块或配置文件：
+InnerAPI 当前共导出十四类配置主题，详细信息见 `ai-gateway-api/design-docs/sys-design/details/InnerAPI配置导出与版本控制.md`。它们分别对应 BFE 的不同模块或配置文件：
 
 | 接口路径                                 | 对应 Manager                | 配置主题              | 说明                                            |
 |------------------------------------------|-----------------------------|-----------------------|-------------------------------------------------|
@@ -186,6 +186,7 @@ InnerAPI 当前共导出十三类配置主题，详细信息见 `ai-gateway-api/
 | `/configs/ai-context-rule`               | `AIContextManager`          | `mod_ai_context`      | 上下文压缩规则配置（含顶层 Defaults 全局块）    |
 | `/configs/traffic-mirror-rule`           | `TrafficMirrorManager`      | `mod_traffic_mirror`  | 流量镜像规则配置                                |
 | `/configs/mod-ai-intent`                 | `IntentConfigManager`       | `intent_config`       | 意图配置（Data 即文件内容原样形态）             |
+| `/configs/mod-access-pb`                 | `AccessLogExporter`         | `mod_access_pb`       | 访问日志动态配置（v0.10 新增：请求/响应头采集白名单，导出 `mod_access_pb.data`） |
 
 其中 `gslb.<bfe_cluster>` 因为依赖 BFE 集群名参数，不同 BFE 集群拥有独立的版本线；`extra_files` 按文件名原样返回内容，不走版本控制流程。
 
@@ -214,7 +215,7 @@ type RouteRuleExportData struct {
 
 ### 面向 BFE 模块的规则类主题
 
-`mod_api_key_rule`、`mod_body_process`、`mod_ai_rate_limit`、`ai_route`、`mod_ai_cache`、`mod_ai_context`、`mod_traffic_mirror`、`intent_config` 等主题面向 BFE 的 AI 专用模块，导出逻辑集中在 `model/imods/`、`model/rate_limit_policy/` 与各规则域 Manager 下。其中 `mod-api-key` 的配置量最大、关联关系最复杂，因此采用了专门的性能优化，将在下一节详细说明。
+`mod_api_key_rule`、`mod_body_process`、`mod_ai_rate_limit`、`ai_route`、`mod_ai_cache`、`mod_ai_context`、`mod_traffic_mirror`、`intent_config`、`mod_access_pb` 等主题面向 BFE 的 AI 专用模块，导出逻辑集中在 `model/imods/`、`model/rate_limit_policy/` 与各规则域 Manager 下。其中 `mod-api-key` 的配置量最大、关联关系最复杂，因此采用了专门的性能优化，将在下一节详细说明；`mod-access-pb`（v0.10 新增）导出访问日志头采集白名单动态文件 `mod_access_pb.data`，由 Conf Agent 写入 BFE conf 目录并触发 `/reload/mod_access_pb3` 热加载，详见 [第十五章 可观测性设计](./chapter15-observability.md)。
 
 ---
 
@@ -458,7 +459,7 @@ Conf Agent 接收到 `Data: null` 后跳过本次写入与热加载；当管理�
 - InnerAPI 是控制面向数据面暴露运行时配置的只读接口，路径前缀为 `/inner-api/v1`；
 - `VersionControlManager` 为每个配置主题统一完成 MD5 签名计算与版本号生成，签名计算前会先将版本号置零，避免版本号变化干扰内容比较；
 - `config_versions` 表按主题记录配置签名与版本号的映射关系，是增量同步的依据；
-- 当前 InnerAPI 共导出十三类配置主题，分别对应 BFE 的 Server Data、GSLB、Cluster Table、证书、附加文件、`mod_ai_token_auth`、`mod_body_process`、`mod_ai_rate_limit`、`mod_ai_route`、AI 缓存、上下文压缩、流量镜像与意图配置；
+- 当前 InnerAPI 共导出十四类配置主题，分别对应 BFE 的 Server Data、GSLB、Cluster Table、证书、附加文件、`mod_ai_token_auth`、`mod_body_process`、`mod_ai_rate_limit`、`mod_ai_route`、AI 缓存、上下文压缩、流量镜像、意图配置与访问日志动态配置（`mod_access_pb`）；
 - `mod-api-key` 通过批量预加载与内存回溯优化，解决了跨表查询与 Entity 层级回溯带来的性能问题；
 - 下发配置支持字段级 `enc$v1$` 加密：确定性密文保证 `data_sign` 稳定，无前缀值明文直通支持灰度迁移；BFE 按 keyring 多钥解密，keyring 随每次加载热更新；
 - Conf Agent 以拉取方式获取配置，通过版本目录、Symlink 切换与 BFE `/reload/{module}` 接口完成配置热加载；

@@ -549,14 +549,15 @@ func ValidateRouteTable(table *RouteTable) error {
 
 `mod_ai_route` 只负责把 `Fallbacks` 列表写入 `AiRouteResult`，真正的降级逻辑在 `bfe/bfe_server/reverseproxy.go` 的 `ServeHTTPForAI()` 中执行。
 
-降级流程大致如下：
+降级流程大致如下（v0.10 起）：
 
-1. 使用加权随机从 `Targets` 中选出首选目标；
-2. 把首选目标与所有 `Fallbacks` 按顺序组装成 `attempts` 列表；
-3. 若存在 fallback，先将请求体置为可回退（rewindable）；
+1. 使用加权随机从 `Targets` 中选出首选目标（主尝试）；
+2. 由 `buildAiForwardAttempts()` 把**首选目标 + 其余 targets（按权重降序）+ 所有 `Fallbacks`** 组装成 `attempts` 链，并按 `(cluster_name, model)` 去重——多 target 规则先在自有集群间互为兜底，再进入配置的 fallbacks；
+3. 若尝试链多于一个，先将请求体置为可回退（rewindable）；
 4. 依次调用 `aiClusterInvoke()` 转发；
 5. 当某次尝试返回 2xx/3xx 时停止；
-6. 当发生网络错误、后端 5xx 或配置中的特殊降级状态码时，触发下一个 fallback。
+6. 当发生网络错误、后端 5xx 或配置中的特殊降级状态码时，触发链上下一个尝试；
+7. 整条链全部失败时，向客户端透出**主尝试**（首选目标）的错误响应；主尝试为纯传输错误（无响应）时保留最后尝试的结果。
 
 `shouldTriggerFallback` 的判断逻辑（`bfe/bfe_server/reverseproxy.go`）如下：
 
@@ -780,30 +781,18 @@ func SelectTarget(targets []bfe_basic.AiRouteTarget) bfe_basic.AiRouteTarget {
 
 ### 4. 构造 attempts 列表与 fallback 循环
 
-`bfe/bfe_server/reverseproxy.go` 中的核心片段：
+`bfe/bfe_server/reverseproxy.go` 中的核心片段（v0.10 起尝试链构造收拢到 `buildAiForwardAttempts()`）：
 
 ```go
-// weighted random select target
+// 加权随机选中主 target
 if len(aiResult.Targets) > 0 {
 	selectedTarget = SelectTarget(aiResult.Targets)
 }
 
-// build attempt list: selected target + fallbacks
-attempts = make([]aiForwardAttempt, 0, 1+len(aiResult.Fallbacks))
-if selectedTarget.ClusterName != "" {
-	attempts = append(attempts, aiForwardAttempt{
-		ClusterName: selectedTarget.ClusterName,
-		Model:       selectedTarget.Model,
-		IsFallback:  false,
-	})
-}
-for _, fb := range aiResult.Fallbacks {
-	attempts = append(attempts, aiForwardAttempt{
-		ClusterName: fb.ClusterName,
-		Model:       fb.Model,
-		IsFallback:  true,
-	})
-}
+// build attempt chain: 选中 target + 其余 targets（按权重降序）+ fallbacks，
+// 按 (cluster_name, model) 去重——多 target 规则先在自有集群间互为兜底，
+// 全部失败后才进入配置的 fallbacks
+attempts = buildAiForwardAttempts(aiResult.Targets, selectedTarget, aiResult.Fallbacks)
 
 // ensure request body is rewindable before attempting fallbacks
 if len(attempts) > 1 && basicReq.HttpRequest.Body != nil {
@@ -813,6 +802,8 @@ if len(attempts) > 1 && basicReq.HttpRequest.Body != nil {
 	}
 }
 ```
+
+整条链全部失败时的错误透出规则（v0.10 行为变更，提交 `c8924529`）：客户端收到**主尝试**（加权选中的 target）的错误响应，而非最后一个尝试的——fallback 的错误（如备用集群返回 `model_not_found`）不再掩盖主路径真实故障；仅当主尝试为纯传输错误（无响应可回传）时，才保留最后尝试的结果。
 
 ## 流程图
 
@@ -833,7 +824,7 @@ flowchart TD
     J --> K[加权选择 target]
     K --> L[aiClusterInvoke 转发<br/>HandleAfterAITargetModel 校验 / 限流 / 压缩<br/>HandleForward 流量镜像]
     L --> M{成功?}
-    M -->|否且可降级| N[尝试下一个 fallback]
+    M -->|否且可降级| N[尝试链上下一个<br/>其余 targets 降序 → fallbacks]
     N --> L
     M -->|是| O[返回响应]
 ```

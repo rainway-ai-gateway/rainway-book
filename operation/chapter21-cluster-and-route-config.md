@@ -441,6 +441,17 @@ AI 场景通常无需会话保持，保持默认关闭即可。
 
 面向"思考模式上游要求回传 `reasoning_content`、否则 400"场景的协议级多选（`openai` / `anthropic`），**空选 = 关闭**（默认）。前端校验候选协议须在所属 Provider 的 `model_protocols` 内，且显式拒绝 `gemini`（该协议请求体无注入落点，控制面同样 422）。开启后 BFE 在校验窗口内对 assistant 消息定点补齐空 `reasoning_content`，其余字节不变。语义与边界见 [第七章 数据面转发设计：BFE](../design/chapter07-data-plane-design.md)「思考模式推理内容补齐」。
 
+### 单 Key 最大并发会话数（`llm_config.max_concurrency_per_key`）
+
+对集群内每把上游 Key 统一生效的并发会话上限（`int`，可选）：
+
+- 计数维度是**不同客户端会话数**（以 `ClientKeyId` 标识），同一会话的多个并发请求只计 1，不是请求数/RPM；
+- **0 = 不限**（默认）：控制台表单留 0 时不下发该字段（与 api「省略等价默认」一致），存量集群零改动；
+- `>0` 时占用与 Key 会话亲和同生命周期（绑定即占用、空闲超时同 `key_affinity.ttl` 或失败解绑即释放），跨 BFE 实例全局生效；依赖数据面 `[AIKeyAffinity]` Redis，未配置或故障期间限制不生效（fail-open），请求照常放行；
+- 槽满按"无可用 Key"处理：不罚惩、合成 `NO_AVAILABLE_KEY` 429，cluster fallback 照常工作。
+
+界面为数值输入框（≥0 整数，校验规则与 api 逐条对齐），复查页展示「0（不限）」或具体上限。语义细节见 [第十章 Provider 与 Cluster 设计](../design/chapter10-provider-and-cluster.md)「单 Key 并发会话数上限」。
+
 ### 均衡模式（`balance_mode` 与 `epp_config`）
 
 | 字段 | 含义 | 默认值 |
@@ -463,8 +474,8 @@ AI 场景通常无需会话保持，保持默认关闭即可。
 | `fallback_on_empty` | 全部端点被过滤时是否回退放行 | `false` |
 | `metrics_staleness_threshold_ms` | 坏后端剔除阈值（毫秒 `>0`）：指标抓取连续失败、数据过期超过该值的后端被剔除 | `200` |
 | `flow_control.max_requests` | 全局并发上限；缺省或 `-1` 表示不限 | 不限 |
-| `flow_control.queue_ttl` | 池有端点时的排队预算（秒），超期以可重试背压错误拒绝；`0` 为禁用 | `60` |
-| `flow_control.no_endpoint_queue_ttl` | 池无端点（冷启动扩容）时的排队预算（秒） | 跟随 `queue_ttl` |
+| `flow_control.queue_ttl` | 池有端点时的排队预算（秒），超期以可重试背压错误拒绝；`0` 为禁用 | 缺省 **9 秒**（由 api 在下发配置中显式补齐） |
+| `flow_control.no_endpoint_queue_ttl` | 池无端点（冷启动扩容）时的排队预算（秒） | 跟随 `queue_ttl`（缺省同为 9 秒） |
 | `flow_control.enable_eviction` | 需求驱动驱逐：仅接受 `false`（写入 `true` 返回 422） | `false` |
 
 `epp_runtime`：Cluster 级的 EPP 运行时参数（可选），作用于 BFE 侧的 EPP 健康检查与调用超时，与面向调度引擎的 `epp_config` 分层。控制台在均衡模式配置卡片内（选择 `EPP` 时）提供「EPP 运行时参数」表单，未配置时复查页显示「未配置（BFE 补默认）」：
@@ -477,7 +488,7 @@ AI 场景通常无需会话保持，保持默认关闭即可。
 | `check.cooldown` | 冷却时长 | 冷却期，防止状态抖动 | `"45s"` |
 | `check.success_threshold` | 成功次数阈值 | 冷却期后地址恢复所需连续成功次数 | `2` |
 | `timeout.connect` | 连接超时 | EPP gRPC 连接超时（duration 字符串，默认单位毫秒） | `"500ms"` |
-| `timeout.call` | 调用超时 | EPP 调用超时（duration 字符串，默认单位秒） | `"3s"` |
+| `timeout.call` | 调用超时 | EPP 调用超时（duration 字符串，默认单位秒）；须大于 `max(queue_ttl, no_endpoint_queue_ttl)`，默认 11s 与队列 TTL 默认 9s 搭配 | `"11s"` |
 
 时长字段使用「数字框 + 单位下拉（ms / s / m）」复合控件，切换单位会换算数值并保持物理时长不变；填 `0` 会在提交时被拦截，清空表示未设置、提交时按默认值补齐。出现 `tls` / `breaker` 等未定义字段直接返回 422（TLS 与熔断由后端固定下发，界面不提供配置入口），duration 必须为正。
 
@@ -506,8 +517,8 @@ EPP 集群配置示例：
         "metrics_staleness_threshold_ms": 200,
         "flow_control": {
             "max_requests": -1,
-            "queue_ttl": 60,
-            "no_endpoint_queue_ttl": 60
+            "queue_ttl": 9,
+            "no_endpoint_queue_ttl": 9
         }
     },
     "epp_runtime": {
@@ -516,7 +527,7 @@ EPP 集群配置示例：
             "fail_threshold": 3
         },
         "timeout": {
-            "call": "3s"
+            "call": "11s"
         }
     },
     "llm_config": {
@@ -725,7 +736,7 @@ BFE 按该顺序依次匹配，命中即停止。因此优先级为：
 
 ### Fallback 机制
 
-若某条规则的 `targets` 全部失败，BFE 会尝试该规则的 `fallbacks` 列表。Fallback 目标按顺序使用，不计算权重。建议在 Global 层至少保留一条 `default_t()` 兜底规则，避免请求无目标可转。
+若某条规则的目标失败，BFE 按**尝试链**降级：首先是同规则内**未选中的其余 targets**（按权重降序，v0.10 起与选中目标互为兜底），全部失败后才轮到该规则的 `fallbacks` 列表（按顺序使用，不计算权重）。整条链全部失败时，客户端收到**主尝试**（加权选中的 target）的错误响应，而非最后一个尝试的——fallback 的错误不再掩盖主路径故障。建议在 Global 层至少保留一条 `default_t()` 兜底规则，避免请求无目标可转。
 
 > 注意：被禁用的路由表（`enabled=false`）不会导出到 BFE，也不会加入绑定列表；路由表停用或表达式不匹配时，请求回落下一优先级路由表。
 
@@ -894,7 +905,7 @@ EPP 均衡模式集群的配置示例见前文「均衡模式（`balance_mode` �
 
 - **Cluster** 是 BFE 转发的逻辑后端，引用 Provider（模型服务商）并声明模型、Key、转发策略等；实例池归属模型服务商，集群向导不含实例配置步骤。
 - Dashboard 通过 **5 步向导**创建集群：基础配置 → 超时和重传 → 被动健康检查 → 大模型配置 → 复查&检查；超时默认值 30000/30000/50000/50000/60000ms、集群内重试 2 次，健康检查阈值 3、间隔 1000ms。
-- 大模型配置的卡片顺序为 模型服务 → 模型重定向 → 服务鉴权 Keys → Key 路由策略 → Key 亲和性 → 上游错误归一 → 均衡模式配置，涵盖：转发模型（服务商模型子集）、模型重定向（API-Key 模型访问控制按重定向后目标模型判定）、服务鉴权 Keys（权重和 = 100）、Key 路由策略（`weighted_random`）、Key 亲和性（依赖数据面 Redis，不可用时降级加权随机）、上游错误归一（默认关闭，可选流式归一、凭证脱敏、未识别错误体处理与错误体读取上限）以及均衡模式（`WRR` 默认 / `EPP`，EPP 模式下内嵌流控配置与 EPP 运行时参数；`epp_config` / `epp_runtime` 休眠保留、来回切换不丢配置）。
+- 大模型配置的卡片顺序为 模型服务 → 模型重定向 → 服务鉴权 Keys → Key 路由策略 → Key 亲和性 → 上游错误归一 → 均衡模式配置，涵盖：转发模型（服务商模型子集）、模型重定向（API-Key 模型访问控制按重定向后目标模型判定）、服务鉴权 Keys（权重和 = 100）、Key 路由策略（`weighted_random`）、Key 亲和性（依赖数据面 Redis，不可用时降级加权随机）、推理内容补齐协议与单 Key 最大并发会话数（见上文两节）、上游错误归一（默认关闭，可选流式归一、凭证脱敏、未识别错误体处理与错误体读取上限）以及均衡模式（`WRR` 默认 / `EPP`，EPP 模式下内嵌流控配置与 EPP 运行时参数；`epp_config` / `epp_runtime` 休眠保留、来回切换不丢配置）。
 - AI 路由规则分为 **Global、Entity、API-Key** 三级，优先级 **API-Key > Entity > Global**；API-Key 创建后自动生成其 apikey 路由表，路由表停用后流量回落下一优先级。
 - Dashboard 编辑模式有**两步保存**语义：「本地保存」仍不影响线上，「提交并生效」才真正下发，提交后数秒到数十秒经 Conf Agent 同步到数据面；未提交离开页面有丢失确认提示。
 - 规则校验包括：目标权重和 = 100、「集群 + 模型」组合不重复、规则名称表内唯一、表达式服务端语法校验、至少 1 项目标；同表内规则按顺序匹配，命中第一条即停止。

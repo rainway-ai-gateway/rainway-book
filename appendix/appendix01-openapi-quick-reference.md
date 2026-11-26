@@ -27,6 +27,7 @@
 | `/auth` | [auth.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/OpenAPI接口定义/auth.md)（含用户 `role` 角色模型与 `PATCH /auth/users/{user_name}/role`） |
 | `/batches`、`/batch-files` | [batches.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/OpenAPI接口定义/batches.md)（批量任务列表 / 详情 / 取消与文件元数据查询） |
 | `/security` | [security.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/OpenAPI接口定义/security.md)（密钥轮换收敛任务：触发、列表、详情） |
+| `/access-log` | [access-log.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/develop/design-docs/api-define/OpenAPI接口定义/access-log.md)（**v0.2.0-dev 新增，未发布**：访问日志请求/响应头采集白名单，单例、整组全量替换） |
 | `/ai-cache-rules` | [ai-cache-rules.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/OpenAPI接口定义/ai-cache-rules.md)（AI 缓存规则集合，全量替换） |
 | `/ai-cache-semantic-settings` | [ai-cache-semantic-settings.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/OpenAPI接口定义/ai-cache-semantic-settings.md)（语义缓存全局设置，单例） |
 | `/ai-context-rules` | [ai-context-rules.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.1.0/design-docs/api-define/OpenAPI接口定义/ai-context-rules.md)（上下文压缩规则集合，全量替换） |
@@ -59,6 +60,17 @@
 - `/open-api/v1/operation-logs` 使用页码分页，响应为嵌套结构 `{list, pagination: {page, page_size, total}}`；
 - 列表默认分页：`/api-keys` 无参按 `page=1` / `page_size=20` 返回（`total` 按过滤条件统计）；`/entities`、`/entity-types` 为“无参返回全量”的登记例外；405 响应带 `Allow` 头，CORS 预检返回 204 + `Access-Control-Allow-*`；
 - `/clusters` 的 `llm_config` 含 `price_miss_action` / `ensure_reasoning_content` / `key_affinity.penalty_ttl_*`；`/providers` 响应不含 `k8s_instance_pool`（请求携带按未知字段静默忽略）、池名上限 128；provider 收窄 `model_protocols` 仍被 cluster 引用时返回 409（消息含引用方）；`/report/logs` 明细含 `ai_price_miss` / `ai_price_warn` 字段并支持 `price_warn` 精确过滤。
+
+## v0.2.0-dev 新增端点（v0.10，未发布）
+
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| `/open-api/v1/access-log/config` | GET | 返回访问日志头采集白名单（单例；未配置过返回空白名单 `{"req_headers":[],"res_headers":[]}`）；响应元素为服务端归一后的规范化形式 |
+| `/open-api/v1/access-log/config` | PUT | 整组全量替换请求 / 响应头白名单：元素 trim 非空、≤128 字节、RFC 7230 token 字符、归一后不重复；`Authorization` / `Proxy-Authorization` 硬拒绝 422；`Cookie` / `Set-Cookie` 放行但记 Warn 审计；空白名单 = 不采集（撤回已发布配置） |
+
+配套 InnerAPI 导出端点 `GET /inner-api/v1/configs/mod-access-pb`（主题 `mod_access_pb`，导出 `mod_access_pb.data` 多段 JSON，空白名单也导出）与 BFE `/reload/mod_access_pb3` 热加载，详见 [附2 InnerAPI 配置导出格式](./appendix02-innerapi-export-format.md)与 [第十五章 可观测性设计](../design/chapter15-observability.md)。
+
+同时 `/clusters` 的 `llm_config` 新增 `max_concurrency_per_key`（每把上游 Key 的最大并发会话数，0 = 不限，`>=0` 整数校验，PATCH 省略保持不变），详见 [第十章 Provider 与 Cluster 设计](../design/chapter10-provider-and-cluster.md)。
 
 ## 说明
 
