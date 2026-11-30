@@ -35,7 +35,7 @@
 
 ## AI Gateway API 控制面错误码
 
-控制面 OpenAPI 统一返回 `{ErrNum, Data, ErrMsg}` 结构，通用约定见 [00-common.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/develop/design-docs/api-define/OpenAPI接口定义/00-common.md)。`ErrNum` 取值约定如下：
+控制面 OpenAPI 统一返回 `{ErrNum, Data, ErrMsg}` 结构，通用约定见 [00-common.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.2.0/design-docs/api-define/OpenAPI接口定义/00-common.md)。`ErrNum` 取值约定如下：
 
 | ErrNum | 含义 |
 |--------|------|

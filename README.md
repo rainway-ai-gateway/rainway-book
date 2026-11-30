@@ -6,17 +6,17 @@ This book is written for **users and developers of the Rainway AI Gateway**. It 
 
 ## Version Notes
 
-This book is continuously updated along with the Rainway AI Gateway releases. The current content has been synchronized with the **Rainway AI Gateway v0.10** changes (v0.10 is under development and not yet released; the content is organized on top of the v0.9.0 release). The most recent official release is v0.9.0: <https://github.com/rainway-ai-gateway/ai-gateway/releases/tag/v0.9.0.0>.
+This book is continuously updated along with the Rainway AI Gateway releases. The current version of this book corresponds to **Rainway AI Gateway v0.10.0.0**. Release address: <https://github.com/rainway-ai-gateway/ai-gateway/releases/tag/v0.10.0.0>.
 
 The content of this book corresponds to the following component versions:
 
 | Component | Version | Description |
 |---|---|---|
-| AI Gateway API | v0.2.0-dev | Control Plane (v0.10: access-log header whitelist management, per-Key concurrency limit config) |
+| AI Gateway API | v0.2.0 | Control Plane |
 | AI Gateway EPP | v0.3.0 | EPP scheduling |
-| BFE | v1.10.0-dev | Data Plane (v0.10: per-Key concurrent session limit, fallback mechanism optimization, mod_access_pb3 header whitelist collection, subnet gate security fix CWE-863) |
-| Dashboard | v0.2.0-dev | Management console (v0.10: access-log whitelist page, per-Key concurrency field; unreleased) |
-| conf-agent | v0.1.0-dev | Configuration hot reload agent (v0.10: new `mod_access_pb3` reloader) |
+| BFE | v1.10.0 | Data Plane |
+| Dashboard | v0.2.0 | Management console (embedded in the API image) |
+| conf-agent | v0.1.0 | Configuration hot reload agent |
 | Log Reader | v1.6.0 | Access log → Kafka / MySQL (mod_kafka / mod_log_mysql) |
 | ai-gateway-controller | v1.1.0 | Kubernetes controller: Service/Endpoints discovery → InnerAPI `k8s_pools` |
 | ai-gateway-observability | v0.1.0 | Standard reporting form: Doris / ClickHouse / StarRocks docking assets and deployment scripts |
@@ -93,7 +93,7 @@ See [writing-guide.md](./writing-guide.md) (currently available in Chinese only)
 - `ai-gateway-controller/`: Kubernetes controller (Service/Endpoints discovery → InnerAPI `k8s_pools`)
 - `conf-agent/`: Configuration agent
 - `ai-gateway-web/`: Management console (Dashboard) frontend
-  - Detailed console usage documentation: <https://github.com/rainway-ai-gateway/ai-gateway-web/tree/refs/tags/v0.1.0/docs/zh-cn>
+  - Detailed console usage documentation: <https://github.com/rainway-ai-gateway/ai-gateway-web/tree/refs/tags/v0.2.0/docs/zh-cn>
 
 ## License
 

@@ -230,7 +230,7 @@ Responses API 的 `input_tokens` 已包含 `cached_tokens`（`total_tokens = inp
 - **下发链路**：Conf Agent 新增 `[Reloaders.mod_access_pb3]`（`NormalFileTask` 拉取导出 → 写入 `mod_access_pb3/mod_access_pb.data` → 触发 `/reload/mod_access_pb3`），纯配置变更。升级顺序 bfe（数据面识别 `mod_access_pb.data`）→ api（InnerAPI 导出可用）→ conf-agent（reloader 生效）→ 控制台配置。
 - **纵深防御**：白名单即使手工改数据面文件放了敏感头，原始凭据仍由 BFE 运行时的 `maskSensitiveCredentials` 统一掩码（#1357）——控制面拒绝与数据面脱敏不是同一控制点。
 
-控制台在「系统安全 → 访问日志」提供白名单管理页（Dashboard v0.2.0-dev，未发布），报表明细抽屉中以可折叠 JSON 区展示采集到的 `req_headers` / `res_headers`。
+控制台在「系统安全 → 访问日志」提供白名单管理页（Dashboard v0.2.0 起提供），报表明细抽屉中以可折叠 JSON 区展示采集到的 `req_headers` / `res_headers`。
 
 ## 关键监控指标
 
