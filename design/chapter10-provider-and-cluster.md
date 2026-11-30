@@ -153,6 +153,7 @@ Cluster（集群）回答的是“流量如何转发、用哪些模型、key 权
 - `llm_config.keys`：只保留 `name` 与 `weight`，`name` 必须引用 provider 中存在的 key。
 - `llm_config.key_policy`：多 Key 选择策略与重试退避，当前 `strategy` 仅支持 `weighted_random`。
 - `llm_config.key_affinity`：基于 Redis + `ClientKeyId` 的会话级 Key 亲和性，支持两档惩罚时长配置（见下文「Key Affinity」）。
+- `llm_config.max_concurrency_per_key`：可选，每把上游 Key 的最大并发会话数（按不同 `ClientKeyId` 会话计数，同一会话的多个并发请求只计 1；0 = 不限制），占用与 Key 会话亲和同生命周期，详见下文「单 Key 并发会话数上限」。
 - `llm_config.price_miss_action`：可选，缺价处置三态（`fallback_chat` / `bill_zero` / `reject`，缺省 `fallback_chat`），详见 [第十三章 模型定价与成本核算设计](./chapter13-model-pricing.md)。
 - `llm_config.ensure_reasoning_content`：可选，思考模式推理内容补齐协议列表（仅 `openai` / `anthropic`，空 = 关闭），详见 [第七章 数据面转发设计：BFE](./chapter07-data-plane-design.md)。
 - `llm_config.normalize_upstream_error`：可选的上游错误归一化配置，详见下文「上游错误归一化」。
@@ -523,6 +524,17 @@ Key Policy 与 Key Affinity 配合使用：Affinity 保证同一客户端优先�
 `key_affinity` 为**整体替换**语义：只提交片段会按默认值补齐并重置其余子字段，改单个字段须先 GET 再提交完整 `llm_config`。控制面永不把 `0` 传给数据面（Redis `expire=0` 意味着永不过期），`key_affinity` 为 nil 的存量集群同样导出 60/300。
 
 Key Affinity 最终会映射到 `AIConf` 的 `SessionAffinity*` 相关字段下发给 BFE。
+
+### 单 Key 并发会话数上限
+
+`max_concurrency_per_key`（int，可选）限制集群内**每把上游 Key 上并发的不同客户端会话数**：
+
+- 计数维度是不同 `ClientKeyId` 的会话数，而非请求数或 RPM；同一会话的多个并发请求只计 1。
+- 默认 `0` = 不限制；若传入须为 `>=0` 的整数（负数返回 422 且不落库），校验规则与 BFE `AIConfCheck` 逐条镜像对齐，保证控制面放行的配置永不在数据面加载失败。
+- 数据面实现复用 Key 会话亲和的 Redis 全局 ZSet 槽位（Lua 原子脚本）：绑定亲和即占用、空闲 TTL 到期（同 `key_affinity.ttl`）或失败解绑即释放，占用生命周期与亲和绑定完全对齐，天然支持多 BFE 实例全局生效。`>0` 时依赖数据面 `[AIKeyAffinity]` Redis，未配置或故障期间限制不生效（fail-open），请求照常放行。
+- 槽满按"无可用 Key"语义处理：不罚惩、回滚刚写入的亲和绑定、合成 `NO_AVAILABLE_KEY` 429，cluster fallback 照常工作。配套计数 `ReqAiKeyConcurrencyLimited` / `ReqAiKeyConcurrencyRedisErr`。
+
+导出为 `AIConf.MaxConcurrencyPerKey`（PascalCase）；**PATCH 省略保持不变**。控制台在集群大模型配置卡片中以「单 Key 最大并发会话数」呈现，0 表示不限且不下发。数据面详细语义见 [第七章 数据面转发设计：BFE](./chapter07-data-plane-design.md)。
 
 ## 配置示例
 

@@ -221,6 +221,17 @@ Responses API 的 `input_tokens` 已包含 `cached_tokens`（`total_tokens = inp
 
 查询接口使用页码分页，响应为 `{list, pagination: {page, page_size, total}}`；列表按 `created_at DESC, id DESC` 排序，过滤列建有组合索引以支撑高频审计查询。`pagination.total` 由 TTL 10s 的计数缓存提供：本实例的写入会即时失效缓存，跨实例的失效依赖异步批量刷盘（约 5s 一个周期），因此多实例部署下 `total` 可能滞后一个刷盘周期；翻页结束应以返回的 `list` 是否为空为准。
 
+### 请求/响应头白名单采集（v0.10）
+
+访问日志 proto 的 `req_headers`（55）/ `res_headers`（158）字段与 Doris / StarRocks 明细表的对应嵌套列早已存在，但数据面此前从未填充。v0.10 起实现**按白名单采集**指定请求头/响应头，供下游按 Header 维度做流量分析与问题排查（bfenetworks/bfe#1506）：
+
+- **数据面**：`mod_access_pb3` 按白名单采集并写入既有 proto 字段——Header 名加载期规范化为 HTTP 标准形（大小写不敏感、下游聚合键稳定）、多值头按 `,` 连接、单值截断 2048 字节（对齐下游列宽）；白名单缺省为空 = 不采集任何头，**与升级前行为逐字节一致**（存量部署零感知）。白名单内容为动态配置 `mod_access_pb.data`（多段 JSON 载体，首期仅 `access_header` 段），经 `/reload/mod_access_pb3` 热加载；`mod_access_pb3.conf` 的可选 `DataConfPath` 指定数据文件路径，文件缺失可正常启动。
+- **控制面**：新增单例表 `access_log_conf`（单行整覆写、无版本列，版本签名走导出管线）。OpenAPI `GET/PUT /open-api/v1/access-log/config` 管理白名单：Header 名规范化与格式校验镜像 BFE（trim 非空、≤128 字节、RFC 7230 token 字符、归一去重）；`Authorization` / `Proxy-Authorization` **硬拒绝 422**（敏感头管控只在控制面做，数据面不限制白名单内容）；`Cookie` / `Set-Cookie` 放行但记录 Warn 级审计。InnerAPI `GET /configs/mod-access-pb` 导出 `mod_access_pb.data`（版本签名，未变更返回 null，**空白名单也导出**以便撤回已发布配置）。
+- **下发链路**：Conf Agent 新增 `[Reloaders.mod_access_pb3]`（`NormalFileTask` 拉取导出 → 写入 `mod_access_pb3/mod_access_pb.data` → 触发 `/reload/mod_access_pb3`），纯配置变更。升级顺序 bfe（数据面识别 `mod_access_pb.data`）→ api（InnerAPI 导出可用）→ conf-agent（reloader 生效）→ 控制台配置。
+- **纵深防御**：白名单即使手工改数据面文件放了敏感头，原始凭据仍由 BFE 运行时的 `maskSensitiveCredentials` 统一掩码（#1357）——控制面拒绝与数据面脱敏不是同一控制点。
+
+控制台在「系统安全 → 访问日志」提供白名单管理页（Dashboard v0.2.0 起提供），报表明细抽屉中以可折叠 JSON 区展示采集到的 `req_headers` / `res_headers`。
+
 ## 关键监控指标
 
 BFE 各 AI 模块在运行时会统计并暴露关键指标。下表汇总了 `mod_ai_route` 与 `mod_ai_rate_limit` 的主要监控项。

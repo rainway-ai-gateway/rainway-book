@@ -8,7 +8,7 @@
 - `xreq.Endpoint` 统一抽象的结构、注册流程与鉴权挂载点；
 - Recovery、Logger、CORS、Product Probe、User Probe 五条中间件的作用与执行顺序；
 - OpenAPI v1 如何通过 `endpoints()` 合并函数聚合各业务子包的 Endpoint；
-- InnerAPI v1 如何导出 BFE 数据面所需的十三类配置；
+- InnerAPI v1 如何导出 BFE 数据面所需的十四类配置；
 - 参数绑定、权限校验、统一响应格式在接口层的具体实现；
 - 一个 OpenAPI 接口与一个 InnerAPI 接口的完整 Action 示例。
 
@@ -735,7 +735,7 @@ func exportActionProcess(req *http.Request) (interface{}, error) {
 - `xreq.Endpoint` 统一了路径、方法、Handler、鉴权与自定义注册方式，是接口层的核心抽象。业务 Action 通过 `xreq.Convert` 转换为 `Endpoint.Handler`。
 - Recovery、Logger、CORS 作为全局中间件对所有 API 生效；Product Probe 与 User Probe 作为路由子树中间件分别服务于 OpenAPI 与 InnerAPI，其中 User Probe 负责身份解析，Endpoint 的 `Authorizer` 负责细粒度权限校验。
 - OpenAPI v1 通过 `merge` 函数将各子包导出的 `[]*xreq.Endpoint` 合并后注册到 `/open-api/v1`。
-- InnerAPI v1 通过固定切片注册十三类配置导出接口，所有导出接口均支持 `version` 增量同步，由 `export_util.NewExportFromReq` 与 `model/iversion_control` 共同实现；另注册 `POST /quota/trigger-reset` 用于手动触发配额周期重置。
+- InnerAPI v1 通过固定切片注册十四类配置导出接口，所有导出接口均支持 `version` 增量同步，由 `export_util.NewExportFromReq` 与 `model/iversion_control` 共同实现；另注册 `POST /quota/trigger-reset` 用于手动触发配额周期重置。
 - OpenAPI 提供 `GET /open-api/v1/operation-logs` 操作日志查询接口，鉴权为 `FeatureOperationLog + ActionReadAll`，响应 `{list, pagination}`。
 - 参数绑定由 `xreq.Bind*` 完成，支持 struct tag 校验与自定义 `Validator`；权限校验通过 `iauth.FA` 挂载到每个 Endpoint；统一响应由 `xreq.Result` 与 `xreq.Render` 完成，对外统一返回 `{ErrNum, Data, ErrMsg}`。
 

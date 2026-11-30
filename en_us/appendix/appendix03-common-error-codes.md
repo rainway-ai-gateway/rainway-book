@@ -35,7 +35,7 @@ The table below lists the error codes the gateway injects in AI gateway scenario
 
 ## AI Gateway API Control Plane Error Codes
 
-The Control Plane OpenAPI uniformly returns a `{ErrNum, Data, ErrMsg}` structure; see [00-common.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/develop/design-docs/api-define/OpenAPI接口定义/00-common.md) for the general conventions. The `ErrNum` values are defined as follows:
+The Control Plane OpenAPI uniformly returns a `{ErrNum, Data, ErrMsg}` structure; see [00-common.md](https://github.com/rainway-ai-gateway/ai-gateway-api/blob/refs/tags/v0.2.0/design-docs/api-define/OpenAPI接口定义/00-common.md) for the general conventions. The `ErrNum` values are defined as follows:
 
 | ErrNum | Meaning |
 |--------|------|

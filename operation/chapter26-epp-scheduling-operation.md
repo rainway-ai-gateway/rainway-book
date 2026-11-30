@@ -170,12 +170,12 @@ curl -X POST "https://control-plane.example.com/open-api/v1/clusters" \
         "flow_control": {
             "max_requests": 1000,
             "queue_ttl": 30,
-            "no_endpoint_queue_ttl": 600
+            "no_endpoint_queue_ttl": 60
         }
     },
     "epp_runtime": {
         "check": { "check_interval": "2s", "fail_threshold": 3, "cooldown": "45s", "success_threshold": 2 },
-        "timeout": { "connect": "500ms", "call": "3s" }
+        "timeout": { "connect": "500ms", "call": "90s" }
     }
 }'
 ```
@@ -197,8 +197,8 @@ curl -X POST "https://control-plane.example.com/open-api/v1/clusters" \
 | `fallback_on_empty` | `false` | 全部端点被过滤时是否回退放行（透传 utilization-filter 的 fallbackOnEmpty） |
 | `metrics_staleness_threshold_ms` | `200` | 坏后端剔除阈值（毫秒 `>0`）：指标抓取连续失败、数据过期超过该值的后端被剔除 |
 | `flow_control.max_requests` | 不限 | 全局并发上限；`>0` 或 `-1`（显式不限） |
-| `flow_control.queue_ttl` | EPP 默认 60 秒 | 池有端点时的排队预算（秒），超期以可重试背压错误拒绝 |
-| `flow_control.no_endpoint_queue_ttl` | 跟随 `queue_ttl` | 池无端点时的排队预算（秒） |
+| `flow_control.queue_ttl` | 缺省 **9 秒**（由 api 在下发配置中显式补齐） | 池有端点时的排队预算（秒），超期以可重试背压错误拒绝 |
+| `flow_control.no_endpoint_queue_ttl` | 跟随 `queue_ttl`（缺省同为 9 秒） | 池无端点时的排队预算（秒） |
 | `flow_control.enable_eviction` | `false` | 仅接受 `false`（写入 `true` 校验拒绝 422） |
 
 `epp_runtime` 字段说明（可选；面向 BFE 侧 EPP 调用链路的运行时参数，与 `epp_config` 调度配置分层）：
@@ -211,7 +211,7 @@ curl -X POST "https://control-plane.example.com/open-api/v1/clusters" \
 | `check.cooldown` | `"45s"` | 冷却期，防止状态抖动 |
 | `check.success_threshold` | `2` | 冷却期后地址恢复所需连续成功次数 |
 | `timeout.connect` | `"500ms"` | EPP gRPC 连接超时 |
-| `timeout.call` | `"3s"` | EPP 调用超时 |
+| `timeout.call` | `"11s"` | EPP 调用超时；须大于 `max(queue_ttl, no_endpoint_queue_ttl)`，默认 11s 与队列 TTL 默认 9s 搭配 |
 
 `epp_runtime` 注意事项：
 
@@ -419,7 +419,7 @@ curl -X PUT "https://control-plane.example.com/open-api/v1/clusters/llm-cluster-
 - `flow_control.max_requests` `>0` 或 `-1`（缺省不限）；
 - `flow_control.queue_ttl` / `no_endpoint_queue_ttl` 为 ≥0 整数（秒）；
 - `flow_control.enable_eviction` 仅接受 `false`，写入 `true` 返回 422；
-- `epp_runtime.check.disabled` 为 bool，默认 `false`；`check_interval` / `cooldown` / `connect` / `call` 为正的 duration 字符串，默认值分别为 `"2s"` / `"45s"` / `"500ms"` / `"3s"`；
+- `epp_runtime.check.disabled` 为 bool，默认 `false`；`check_interval` / `cooldown` / `connect` / `call` 为正的 duration 字符串，默认值分别为 `"2s"` / `"45s"` / `"500ms"` / `"11s"`；
 - `epp_runtime.check.fail_threshold` / `success_threshold` 为正整数，默认 `3` / `2`。
 
 **手工覆写（「EPP 调度分配」页签 / `PUT /epp-assignments/{cluster}`）**

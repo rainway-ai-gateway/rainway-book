@@ -130,7 +130,7 @@ Cluster 资源携带两个与 EPP 相关的字段：
 | `check.cooldown` | `"45s"` | 冷却期，防止状态抖动 |
 | `check.success_threshold` | `2` | 冷却期后地址恢复所需连续成功次数 |
 | `timeout.connect` | `"500ms"` | EPP gRPC 连接超时 |
-| `timeout.call` | `"3s"` | EPP 调用超时 |
+| `timeout.call` | `"11s"` | EPP 调用超时；须大于 `max(queue_ttl, no_endpoint_queue_ttl)`，默认 11s 与队列 TTL 默认 9s 搭配 |
 
 取值规则：
 

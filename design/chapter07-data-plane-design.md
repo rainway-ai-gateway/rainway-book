@@ -97,7 +97,8 @@ if c.server.Config.Server.EnableAiGateway {
                ▼
 ┌─────────────────────────────────────┐
 │  SelectTarget() 加权选择 target      │
-│  构造 [target] + fallbacks 尝试列表  │
+│  构造 [选中 target] + [其余 targets  │
+│  按权重降序] + [fallbacks] 尝试列表   │
 └──────────────┬──────────────────────┘
                │
                ▼
@@ -110,7 +111,8 @@ if c.server.Config.Server.EnableAiGateway {
 │  mod_ai_context（上下文压缩）         │
 │  HandleForward                      │
 │  mod_traffic_mirror（异步镜像）       │
-│  失败时按 fallbacks 顺序降级         │
+│  失败时在其余 targets 间降级，        │
+│  再按 fallbacks 顺序降级             │
 └──────────────┬──────────────────────┘
                │
                ▼
@@ -496,6 +498,10 @@ expr 引擎的编译全部发生在配置加载期，运行期只执行求值；
 
 Key 亲和惩罚 TTL 是集群级配置 `AIConf.KeyPolicy.SessionAffinityPenaltyTTL429` / `SessionAffinityPenaltyTTLAuth`（默认 **60 / 300**，`0` 表示用默认值而非关闭，负数报错、`>86400` 截断并 Warn）；缩短配置不追改已存在的 Redis 惩罚键，批量 404 的惩罚固定 60s 不受其影响。详见 [第九章 Entity 与 API-Key 设计](./chapter09-apikey-design.md)。
 
+### 单 Key 并发会话数上限（MaxConcurrencyPerKey）
+
+集群级配置 `AIConf.MaxConcurrencyPerKey`（默认 0 = 不限制）限制**每把上游 Key 上并发的不同客户端会话数**——计数维度是不同 `ClientKeyId` 的会话数而非请求数/RPM，同一会话的多个并发请求只计 1。实现上复用 Key 会话亲和的 Redis 全局 ZSet 槽位（Lua 原子脚本）：绑定亲和即占用、空闲 TTL 到期或失败解绑即释放，占用生命周期与亲和绑定完全对齐，天然支持多 BFE 实例全局计数。槽满按"无可用 Key"处理：不罚惩、回滚刚写入的亲和绑定、合成 `NO_AVAILABLE_KEY` 429（与 Key 全灭同形），cluster fallback 照常工作；Redis 故障时上限失效但流量不断（fail-open）。配套计数 `ReqAiKeyConcurrencyLimited` / `ReqAiKeyConcurrencyRedisErr`。控制面配置为 `llm_config.max_concurrency_per_key`，校验与数据面 `AIConfCheck` 镜像对齐，详见 [第十章 Provider 与 Cluster 设计](./chapter10-provider-and-cluster.md)。
+
 ### 配额欠费模型
 
 配额扣减采用全额 `DECRBY`，余额**允许为负**（欠费如实记录）；鉴权期对负余额判无余额（429）。控制台"已用额度"可大于配额上限，对外 `Remaining` 仍展示 0。详见 [第十二章 配额与限流设计](./chapter12-quota-and-rate-limit.md)。
@@ -672,14 +678,15 @@ func shouldTriggerFallback(res *bfe_http.Response, err error) bool {
 ### fallback 执行流程
 
 ```
-加权选择 target
+加权选择选中 target
     │
     ▼
-构造尝试列表 [target] + fallbacks
+构造尝试链：[选中 target] + [其余 targets 按权重降序] + [fallbacks]
+按 (cluster_name, model) 去重
     │
     ▼
 prepareRequestBodyForRetry()
-若请求体不可回退 → 禁用 fallback
+若请求体不可回退 → 禁用 fallback（只保留首个尝试）
     │
     ▼
 ┌─────────────────────────────────┐
@@ -703,6 +710,11 @@ prepareRequestBodyForRetry()
 ```
 
 该流程确保只有在后端不可用或出现服务端错误时才尝试降级，而客户端错误不会触发无意义的 fallback，避免将错误请求扩散到备用集群。
+
+与早期版本的两点关键差异（v0.10 起）：
+
+- **多 target 互为兜底**：`targets` 不再只是加权分流（每请求只选一个、失败后直接降级 fallbacks）。未选中的其余 targets 会按权重降序并入尝试链，排在配置 `fallbacks` 之前——多 target 规则先在自有集群间降级，再进入备用集群。由此，原先"target 失败 → fallbacks"的 metrics/日志形态不变，但触发频率下降。
+- **主尝试错误透出**：整条链全部失败时，客户端收到**主尝试**（加权选中的 target）的错误响应，而非最后一个尝试的——fallback 的错误（如备用集群返回 `model_not_found`）不再掩盖主路径的真实故障；仅当主尝试为纯传输错误（无响应可回传）时，才保留最后尝试的结果。
 
 ### 后端不可用的错误边界
 

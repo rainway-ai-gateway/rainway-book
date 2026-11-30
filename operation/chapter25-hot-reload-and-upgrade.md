@@ -117,6 +117,7 @@ curl -X POST http://127.0.0.1:8421/reload/mod_ai_token_auth
 | `traffic_mirror_rule` | `mod_traffic_mirror` | `/reload/mod_traffic_mirror` |
 | `intent_config` | `mod_ai_intent` | `/reload/mod_ai_intent` |
 | `ai_context_rule` | `mod_ai_context` | `/reload/mod_ai_context` |
+| `mod_access_pb`（v0.10 新增：访问日志头白名单） | `mod_access_pb3` | `/reload/mod_access_pb3` |
 
 这些映射在 `conf-agent/conf/conf-agent.toml` 的 `[Reloaders.xxx]` 段中通过 `BFEReloadAPI` 字段显式配置：
 

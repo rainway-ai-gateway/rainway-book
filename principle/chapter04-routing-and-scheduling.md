@@ -96,13 +96,13 @@ func SelectTarget(targets []AiRouteTarget) AiRouteTarget {
 
 ### Fallback 降级
 
-`fallbacks` 是一个有序的备用目标列表。当加权选中的首选 target 不可用时，BFE 会按顺序尝试 fallback，直到某个尝试成功或全部失败。触发 Fallback 的典型错误包括：
+`fallbacks` 是一个有序的备用目标列表。当加权选中的首选 target 不可用时，BFE 的尝试链为 **[首选 target] + [其余 targets 按权重降序] + [fallbacks]**（按集群 + 模型去重，v0.10 起）：先在规则内其余 targets 间互为兜底，全部失败后才按顺序尝试 fallback，直到某个尝试成功。整条链全部失败时，客户端收到**首选 target（主尝试）**的错误响应，而非最后一个尝试的。触发降级的典型错误包括：
 
 - 连接失败或超时；
 - 后端返回 5xx；
 - 配置中额外指定的降级状态码（如 429）。
 
-不触发 Fallback 的场景包括客户端 4xx、鉴权失败、限流拒绝等。Fallback 列表本身不再做加权选择，而是严格按数组顺序线性尝试。
+不触发降级的场景包括客户端 4xx、鉴权失败、限流拒绝等。Fallback 列表本身不再做加权选择，而是严格按数组顺序线性尝试。
 
 降级流程示意如下：
 
@@ -113,9 +113,9 @@ flowchart TD
     C --> D{成功？}
     D -->|是| E[返回响应]
     D -->|否且存在 fallback| F[回退请求体]
-    F --> G[尝试下一个 fallback]
+    F --> G[尝试链下一个（其余 targets → fallbacks）]
     G --> C
-    D -->|全部失败| H[返回最后一个错误响应]
+    D -->|全部失败| H[返回主尝试的错误响应]
 ```
 
 在实际配置中，Fallback 通常指向成本更低或容量更充裕的集群，以便在主目标异常时快速承接流量。例如主目标是 `gpt-4`，fallback 可以是 `gpt-3.5-turbo`。
@@ -203,9 +203,9 @@ flowchart TD
     L --> M[aiClusterInvoke 转发]
     M --> N{成功？}
     N -->|是| O[返回响应]
-    N -->|否且可降级| P[尝试下一个 fallback]
+    N -->|否且可降级| P[尝试链下一个（其余 targets → fallbacks）]
     P --> L
-    N -->|全部失败| Q[返回最后一个错误响应]
+    N -->|全部失败| Q[返回主尝试的错误响应]
 ```
 
 关键说明：

@@ -129,7 +129,7 @@ func (m *ModuleAITokenAuth) tokenFoundProductHandler(req *bfe_basic.Request) (in
 2. **查找 Token**：在规则表 `TokenRuleTable` 中按 `product + key` 查找；不存在返回 `CodeInvalidApiKey`。在校验失败前，模块会尽早把 `KeyId` 与 `ApikeyTags` 写入 `AiBasicInfo`，这样即使请求后续被拒绝，访问日志也能关联到具体 Key 并完成 Entity 归属。
 3. **状态校验**：检查 `Enabled` 与 `ExpiredTime`；禁用或过期分别返回 `CodeKeyDisabled`、`CodeKeyExpired`。
 4. **配额预检**：遍历 `token.QuotaPlans`，跳过 `Unlimited` 与 `PassNoQuota` 计划；对有限计划调用 `plan.HasBalance` 查询 Redis，余额不足返回 `CodeQuotaExhausted`，计划过期返回 `CodeQuotaExpired`。多个配额计划会依次检查，只有全部通过才放行。
-5. **IP 子网校验**：若配置了 `Subnet`，检查 `ClientAddr` 或 `RemoteAddr` 是否在允许子网内；不在则返回 `CodeSubnetNotAllowed`。子网支持 CIDR 表示，可配置多个。
+5. **IP 子网校验**：若配置了 `Subnet`，检查**真实客户端地址**是否在允许子网内（v0.10 安全修复 CWE-863 后：`ClientAddr != nil` 时只按 `ClientAddr` 判定，`ClientAddr == nil` 时回落 TCP 对端 `RemoteAddr`；修复前对二者做 OR 判定，可信代理对端 IP 在子网内即可放行子网外真实客户端）；不在则返回 `CodeSubnetNotAllowed`。子网支持 CIDR 表示，可配置多个。
 
 需要特别说明的是，上述所有拒绝路径——配额预检拒绝（429 `QUOTA_EXHAUSTED`）以及 `KEY_DISABLED` / `KEY_EXPIRED` / `QUOTA_EXPIRED` / `SUBNET_NOT_ALLOWED`——都会把 API-Key 的 tags 保留下来并写入访问日志的 `ai_apikeytags` 字段（pb field 702）与 `ClientKeyId`：拒绝行同样能按 Entity 归属做成本与用量归因，而不是只在放行请求上才有归属信息。
 

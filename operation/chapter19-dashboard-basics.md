@@ -88,7 +88,8 @@ AI 网关
 │   ├─ 批量任务          provider 原生批量任务的列表、详情与取消
 │   └─ Entity 管理       类型 / 组织（配额、限流、模型访问控制）
 ├─ 系统安全
-│   └─ 密钥收敛          库内敏感密钥的批量重加密 / 解密
+│   ├─ 密钥收敛          库内敏感密钥的批量重加密 / 解密
+│   └─ 访问日志          访问日志请求 / 响应头采集白名单（v0.10 新增）
 ├─ 数据报表              运营数据可视化：总览指标、图表与日志明细
 ├─ 用户管理              控制台账号与 Token（管理员）
 └─ 操作日志              写操作审计查询（管理员）
@@ -108,6 +109,7 @@ AI 网关
 | 批量任务 | `/batches`、`/batch-files/{file_id}` | 查看 provider 原生批量任务、批量文件元数据并取消任务 |
 | API Key 管理 | `/api-keys` | 创建、启用/禁用、配额绑定与密钥查看 |
 | 密钥收敛 | `/security/reencrypt-sweeps` | 对库内敏感密钥列执行批量重加密 / 解密并查询历史任务 |
+| 访问日志 | `/access-log/config` | 维护访问日志请求 / 响应头采集白名单（单例配置，整组全量替换） |
 | 数据报表 | `/report/overview`、`/report/timeseries`、`/report/rankings`、`/report/distribution`、`/report/logs` | 运营数据可视化查询，界面分总览、明细两个页签（配置 `[Report]` 后可用，未配置时无数据） |
 | 用户管理 | `/auth/users`、`/auth/tokens` | 维护控制台用户与机器 Token |
 | 操作日志 | `/operation-logs` | 写操作只读审计查询，含变更摘要与请求上下文 |
@@ -287,6 +289,16 @@ Dashboard 的用户与权限由 `/auth` 接口族管理，相关定义详见 `ai
 任务为**集群级单例**：同一时刻只允许一个收敛任务运行，运行中重复触发返回 409，页面提示持有者 `task_id` 并转为直接轮询该任务，**不排队**。任务详情包含任务ID、状态、变换方向、预演模式、扫描范围、触发者、活跃密钥ID、开始 / 结束时间、耗时与按表分组的统计（已扫描 / 已重写 / 已跳过），运行中时统计与耗时显示占位文案而非 0。
 
 该模块属于系统运维 / 安全类功能，需要 `FeatureSecurity`（Scope=System）权限：无读权限时接口返回 402（`Feature Access Deny`），无权限时菜单不出现。字段级说明见 `ai-gateway-web/docs/zh-cn/16-key-reencrypt.md`。
+
+---
+
+## 访问日志（系统安全 → 访问日志，v0.10 新增）
+
+访问日志页维护**请求 / 响应头采集白名单**：按白名单采集指定的请求头 / 响应头，写入访问日志 proto 字段 `req_headers`（55）/ `res_headers`（158），供下游按 Header 维度做流量分析与问题排查（bfenetworks/bfe#1506）。入口为「系统安全 → 访问日志」，路由 `/access-log`（Dashboard v0.2.0 起提供）。
+
+页面为单例全局配置，分「请求头白名单」「响应头白名单」两张卡片，支持**展示态 / 编辑态切换**：展示态以标签列出当前白名单（未配置显示「未配置（不采集任何头）」），编辑态可增删 Header 名并保存。保存即**整组全量替换**，空列表保存 = 撤回采集（与数据面「默认空白名单 = 不采集」语义一致）；保存成功后回读服务端归一名称。前端校验与服务端逐条对齐：trim 非空、长度 ≤128 字节、仅 RFC 7230 token 字符、大小写不敏感归一去重；`Authorization` / `Proxy-Authorization` 为敏感凭证头，界面提示禁止采集（服务端返回 422）；`Cookie` / `Set-Cookie` 允许配置但服务端记录 Warn 级审计。
+
+白名单变更经「控制面导出 `mod_access_pb.data` → Conf Agent 写入 BFE → `/reload/mod_access_pb3` 热加载」全链路生效（升级顺序：bfe → api → conf-agent，见 [第二十五章 配置热加载与升级](./chapter25-hot-reload-and-upgrade.md)）；采集到的头在报表明细抽屉的 `req_headers` / `res_headers` 折叠区展示。该菜单项在 api `conf/nav_tree.toml` 中登记（admin / admin_readonly，v0.10 `5907366`），api 未登记时直接访问 `/access-log` 会被前端路由守卫跳回登录页。接口定义见 [附1 OpenAPI 接口速查](../appendix/appendix01-openapi-quick-reference.md)。
 
 ---
 
